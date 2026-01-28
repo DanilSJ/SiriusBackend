@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
@@ -7,7 +7,30 @@ from core.config import settings
 from . import schemas
 from . import crud
 
-router = APIRouter(tags=["Tickets"])
+router = APIRouter()
+
+@router.get("/", response_model=list[schemas.TicketSchema])
+async def get_tickets(
+    session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+):
+    return await crud.get_tickets(session)
+
+
+@router.post("/create/",
+             response_model=schemas.TicketSchema,
+             status_code=status.HTTP_201_CREATED)
+async def create_ticket(
+        ticket_data: schemas.TicketCreateSchema,
+        session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+):
+    """
+    Создать новый билет с указанным количеством мест
+
+    - Автоматически создает указанное количество мест в таблице Seat
+    - Каждое место получает уникальный номер от 1 до N
+    - Все места изначально имеют статус "не куплено"
+    """
+    return await crud.create_ticket_with_seats(session, ticket_data)
 
 
 @router.get("/{ticket_id}/", response_model=schemas.TicketSchema)
@@ -34,7 +57,7 @@ async def get_available_seats(
     return result
 
 
-@router.post("/{ticket_id}/buy/", response_model=schemas.BuyTicketResponseSchema)
+@router.post("/{ticket_id}/buy/", response_model=schemas.DirectPurchaseResponseSchema)
 async def buy_tickets(
         ticket_id: int,
         buy_request: schemas.BuyTicketRequestSchema,
@@ -67,6 +90,7 @@ async def buy_tickets(
         return {
             "payment_data": payment_data,
             "requires_payment": True,
+            "purchase": None,
             "message": "Требуется оплата через YooKassa"
         }
     else:
@@ -78,22 +102,24 @@ async def buy_tickets(
             client_ip=client_ip
         )
 
+        # Используем model_validate вместо model_dump
+        purchase_schema = schemas.BuyTicketResponseSchema.model_validate(result)
+
         return {
             "requires_payment": False,
-            "purchase": result,
+            "purchase": purchase_schema,
+            "payment_data": None,
             "message": "Билеты успешно приобретены (режим без оплаты)"
         }
 
 
-from fastapi import BackgroundTasks  # Добавьте этот импорт
-
-@router.post("/{ticket_id}/buy-direct/", response_model=schemas.BuyTicketResponseSchema)
+@router.post("/{ticket_id}/buy-direct/", response_model=schemas.DirectPurchaseResponseSchema)
 async def buy_tickets_direct(
-    ticket_id: int,
-    buy_request: schemas.BuyTicketRequestSchema,
-    request: Request,
-    background_tasks: BackgroundTasks,  # Добавьте параметр
-    session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+        ticket_id: int,
+        buy_request: schemas.BuyTicketRequestSchema,
+        request: Request,
+        background_tasks: BackgroundTasks,
+        session: AsyncSession = Depends(db_helper.scoped_session_dependency),
 ):
     """
     Купить билеты напрямую (без платежной системы)
@@ -105,7 +131,41 @@ async def buy_tickets_direct(
         ticket_id=ticket_id,
         seat_numbers=buy_request.seat_numbers,
         client_ip=client_ip,
-        background_tasks=background_tasks  # Передаем background_tasks
+        background_tasks=background_tasks
+    )
+
+    # Используем model_validate
+    purchase_schema = schemas.BuyTicketResponseSchema.model_validate(result)
+
+    return {
+        "requires_payment": False,
+        "purchase": purchase_schema,
+        "payment_data": None,
+        "message": "Билеты успешно приобретены"
+    }
+
+from fastapi import BackgroundTasks  # Добавьте этот импорт
+
+
+@router.post("/{ticket_id}/buy-direct/", response_model=schemas.BuyTicketResponseSchema)
+async def buy_tickets_direct(
+        ticket_id: int,
+        buy_request: schemas.BuyTicketRequestSchema,
+        request: Request,
+        background_tasks: BackgroundTasks,
+        session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+):
+    """
+    Купить билеты напрямую (без платежной системы)
+    """
+    client_ip = request.client.host if request.client else "unknown"
+
+    result = await crud.buy_tickets_direct(
+        session=session,
+        ticket_id=ticket_id,
+        seat_numbers=buy_request.seat_numbers,
+        client_ip=client_ip,
+        background_tasks=background_tasks
     )
 
     return result

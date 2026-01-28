@@ -16,7 +16,14 @@ from api_v1.auth.views import (
     Token,
 )
 
-router = APIRouter(tags=["Users"])
+router = APIRouter()
+
+@router.get("/", response_model=list[schemas.UserSchema])
+async def get_users(
+    session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+):
+    return await crud.get_users(session)
+
 
 @router.post("/", response_model=schemas.UserSchema)
 async def create_user(

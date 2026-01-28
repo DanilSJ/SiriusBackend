@@ -4,7 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
 from datetime import datetime
 from typing import List, Tuple, Dict, Any
+
+from starlette import status
+
 from core.models import Ticket, Seat, BuyTicket
+from . import schemas
 from .payment_factory import payment_service
 from core.config import settings
 from sqlalchemy.orm import selectinload
@@ -12,8 +16,88 @@ from api_v1.services.email_service import email_service
 from fastapi import BackgroundTasks
 
 
+async def get_tickets(session: AsyncSession) -> list[Ticket]:
+    stmt = select(Ticket).order_by(Ticket.id)
+    result = await session.execute(stmt)
+    tickets = result.scalars().all()
+    return list(tickets)
+
+async def create_ticket_with_seats(
+        session: AsyncSession,
+        ticket_data: schemas.TicketCreateSchema
+) -> Ticket:
+    """
+    Создать билет с указанным количеством мест
+    """
+    try:
+        # Создаем билет
+        ticket = Ticket(
+            name=ticket_data.name,
+            start=ticket_data.start,
+            end=ticket_data.end,
+            date=ticket_data.date,
+            seats=ticket_data.seats,
+            price=ticket_data.price
+        )
+
+        session.add(ticket)
+        await session.flush()  # Получаем ID билета
+
+        # Создаем места
+        seats_to_create = []
+        for seat_number in range(1, ticket_data.seats + 1):
+            seat = Seat(
+                number=seat_number,
+                purchased=False,
+                ticket_id=ticket.id
+            )
+            seats_to_create.append(seat)
+
+        session.add_all(seats_to_create)
+        await session.commit()
+
+        # Обновляем объект билета, чтобы включить созданные места
+        await session.refresh(ticket, attribute_names=['seat_objects'])
+
+        # Возвращаем данные с количеством созданных мест
+        return {
+            "id": ticket.id,
+            "name": ticket.name,
+            "start": ticket.start,
+            "end": ticket.end,
+            "date": ticket.date,
+            "seats": ticket.seats,
+            "price": ticket.price,
+            "created_seats": len(seats_to_create)
+        }
+
+    except SQLAlchemyError as e:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Ошибка базы данных при создании билета: {str(e)}"
+        )
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Ошибка при создании билета: {str(e)}"
+        )
+
+
 async def get_ticket(session: AsyncSession, ticket_id: int) -> Ticket | None:
     return await session.get(Ticket, ticket_id)
+
+
+async def get_ticket_with_seats(session: AsyncSession, ticket_id: int) -> Ticket | None:
+    """Получить билет с загруженными местами"""
+    stmt = (
+        select(Ticket)
+        .where(Ticket.id == ticket_id)
+        .options(selectinload(Ticket.seat_objects))
+    )
+    result = await session.execute(stmt)
+    return result.scalar_one_or_none()
 
 
 async def get_available_seats(session: AsyncSession, ticket_id: int) -> List[Seat]:
@@ -109,7 +193,7 @@ async def create_payment_for_tickets(
             "client_ip": client_ip,
             "action": "ticket_purchase",
             "reservation_time": datetime.now().isoformat(),
-            "payment_enabled": str(settings.PAYMENT_ENABLED)  # Добавляем информацию о режиме
+            "payment_enabled": str(settings.PAYMENT_ENABLED)
         }
 
         # Создаем платеж через фабрику
@@ -224,17 +308,21 @@ async def confirm_purchase(
 
 async def get_purchase_history(session: AsyncSession, ticket_id: int) -> List[BuyTicket]:
     """Получить историю покупок для билета"""
-    stmt = select(BuyTicket).where(BuyTicket.ticket_id == ticket_id).order_by(BuyTicket.buy_date.desc())
+    stmt = (
+        select(BuyTicket)
+        .where(BuyTicket.ticket_id == ticket_id)
+        .order_by(BuyTicket.buy_date.desc())
+        .options(selectinload(BuyTicket.purchased_seats))
+    )
     result = await session.execute(stmt)
     return list(result.scalars().all())
 
-
 async def buy_tickets_direct(
-        session: AsyncSession,
-        ticket_id: int,
-        seat_numbers: List[int],
-        client_ip: str,
-        background_tasks: BackgroundTasks = None
+    session: AsyncSession,
+    ticket_id: int,
+    seat_numbers: List[int],
+    client_ip: str,
+    background_tasks: BackgroundTasks = None
 ) -> BuyTicket:
     """
     Прямая покупка билетов
@@ -266,7 +354,7 @@ async def buy_tickets_direct(
 
         await session.commit()
 
-        # Загружаем данные с отношениями
+        # ЗАГРУЖАЕМ данные с отношениями ПЕРЕД возвратом
         buy_ticket_with_seats = await get_buy_ticket_with_seats(session, buy_ticket.id)
 
         # Отправляем email в фоновом режиме
@@ -287,6 +375,7 @@ async def buy_tickets_direct(
                 purchased_seats=buy_ticket_with_seats.purchased_seats
             )
 
+        # Возвращаем объект с загруженными местами
         return buy_ticket_with_seats
 
     except SQLAlchemyError as e:

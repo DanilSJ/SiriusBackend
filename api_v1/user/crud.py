@@ -6,6 +6,11 @@ from core.models import User
 from . import schemas
 import bcrypt
 
+async def get_users(session: AsyncSession) -> list[User]:
+    stmt = select(User).order_by(User.id)
+    result = await session.execute(stmt)
+    users = result.scalars().all()
+    return list(users)
 
 async def create_user(session: AsyncSession, user_in: schemas.RegisterSchema) -> User:
     stmt = select(User).where(User.name == user_in.name)
