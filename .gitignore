@@ -1,0 +1,4 @@
+.venv/
+.idea/
+certs/private.pem
+certs/public.pem
