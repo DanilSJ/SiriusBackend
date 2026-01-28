@@ -6,4 +6,4 @@ from .base import Base
 class User(Base):
     name: Mapped[str] = mapped_column(String)
     password: Mapped[str] = mapped_column(String)
-    admin: Mapped[bool] = mapped_column(Boolean)
+    admin: Mapped[bool] = mapped_column(Boolean, default=False)
