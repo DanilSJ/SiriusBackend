@@ -85,6 +85,7 @@ class BuyTicketResponseSchema(BaseModel):
     ip_address: str
     ticket_id: int
     purchased_seats: List["SeatSchema"] = Field(list)
+    ticket_token: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 

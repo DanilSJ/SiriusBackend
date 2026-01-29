@@ -1,11 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status, BackgroundTasks
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
-from core.models import db_helper
+from sqlalchemy.orm import selectinload
+
+from core.models import db_helper, BuyTicket
 from core.config import settings
 from . import schemas
 from . import crud
+from ..services.ticket_hash_service import ticket_hash_service
 
 router = APIRouter()
 
@@ -144,7 +148,7 @@ async def buy_tickets_direct(
         "message": "Билеты успешно приобретены"
     }
 
-from fastapi import BackgroundTasks  # Добавьте этот импорт
+from fastapi import BackgroundTasks
 
 
 @router.post("/{ticket_id}/buy-direct/", response_model=schemas.BuyTicketResponseSchema)
@@ -220,3 +224,67 @@ async def get_payment_system_status():
         "yookassa_test_mode": settings.YOOKASSA_TEST_MODE if settings.PAYMENT_ENABLED else None,
         "message": "Платежная система включена" if settings.PAYMENT_ENABLED else "Платежная система отключена (режим разработки)"
     }
+
+
+@router.get("/verify-ticket/{ticket_token}")
+async def verify_ticket_token(
+        ticket_token: str,
+        session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+):
+    """
+    Проверить валидность токена билета
+    """
+    try:
+        # Проверяем токен
+        payload = ticket_hash_service.verify_ticket_token(ticket_token)
+
+        # Проверяем существование покупки в базе
+        stmt = select(BuyTicket).where(BuyTicket.ticket_token == ticket_token)
+        result = await session.execute(stmt)
+        buy_ticket = result.scalar_one_or_none()
+
+        if not buy_ticket:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Билет не найден в базе данных"
+            )
+
+        return {
+            "valid": True,
+            "ticket_data": payload,
+            "buy_ticket_id": buy_ticket.id,
+            "event_name": buy_ticket.name,
+            "event_date": buy_ticket.date,
+            "event_time": buy_ticket.start,
+            "message": "Билет действителен"
+        }
+
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Ошибка при проверке токена: {str(e)}"
+        )
+
+
+@router.get("/ticket/{ticket_token}/details")
+async def get_ticket_details_by_token(
+        ticket_token: str,
+        session: AsyncSession = Depends(db_helper.scoped_session_dependency),
+):
+    """
+    Получить детали билета по токену
+    """
+    stmt = (
+        select(BuyTicket)
+        .where(BuyTicket.ticket_token == ticket_token)
+        .options(selectinload(BuyTicket.purchased_seats))
+    )
+    result = await session.execute(stmt)
+    buy_ticket = result.scalar_one_or_none()
+
+    if not buy_ticket:
+        raise HTTPException(status_code=404, detail="Билет не найден")
+
+    return buy_ticket

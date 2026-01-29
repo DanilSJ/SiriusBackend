@@ -19,8 +19,8 @@ class Settings(BaseSettings):
     db_url: str = f"sqlite+aiosqlite:///{BASE_DIR}/db.sqlite3"
     db_echo: bool = False
 
-    YANDEX_USERNAME: str = os.getenv("YANDEX_USERNAME", "dd")
-    YANDEX_PASSWORD: str = os.getenv("YANDEX_PASSWORD", "ee")
+    YANDEX_USERNAME: str = os.getenv("YANDEX_USERNAME", "dw")
+    YANDEX_PASSWORD: str = os.getenv("YANDEX_PASSWORD", "dwwd")
     YANDEX_SECRET_KEY: str = os.getenv("TICKET_SECRET_KEY", secrets.token_hex(32))
 
     PAYMENT_ENABLED: bool = os.getenv("PAYMENT_ENABLED", "False").lower() == "true"

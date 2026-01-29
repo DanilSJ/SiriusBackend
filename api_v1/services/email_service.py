@@ -79,21 +79,28 @@ class EmailService:
     ) -> bool:
         """Отправить подтверждение покупки билета с QR-кодом"""
 
-        # Генерируем хеш билета
-        ticket_data_for_hash = {
-            "ticket_id": buy_ticket_data["ticket_id"],
-            "buy_ticket_id": buy_ticket_data["id"],
-            "seat_numbers": [seat.number for seat in purchased_seats],
-            "price": buy_ticket_data["price"],
-            "buy_date": buy_ticket_data["buy_date"].isoformat(),
-            "client_ip": buy_ticket_data["ip_address"]
-        }
+        # Используем уже существующий токен из данных покупки
+        ticket_token = buy_ticket_data.get("ticket_token")
 
-        ticket_hash = ticket_hash_service.generate_ticket_hash(ticket_data_for_hash)
+        if not ticket_token:
+            # Если токен не передан, генерируем новый
+            ticket_data_for_token = {
+                "id": buy_ticket_data["id"],
+                "name": buy_ticket_data["name"],
+                "start": buy_ticket_data["start"],
+                "end": buy_ticket_data["end"],
+                "date": buy_ticket_data["date"],
+                "price": buy_ticket_data["price"],
+                "buy_date": buy_ticket_data["buy_date"],
+                "ip_address": buy_ticket_data["ip_address"],
+                "ticket_id": buy_ticket_data["ticket_id"],
+                "purchased_seats": purchased_seats
+            }
+            ticket_token = ticket_hash_service.generate_ticket_token(ticket_data_for_token)
 
-        # Генерируем QR-код
+        # Генерируем QR-код с токеном
         qr_code_base64 = ticket_hash_service.generate_qr_code(
-            ticket_hash,
+            ticket_token,
             buy_ticket_data["id"]
         )
 
@@ -106,14 +113,14 @@ class EmailService:
         html_content = self._create_ticket_html(
             ticket_data=buy_ticket_data,
             purchased_seats=purchased_seats,
-            ticket_hash=ticket_hash,
+            ticket_token=ticket_token,  # Изменяем на ticket_token
             qr_code_base64=qr_code_base64,
             event_date=event_date,
             event_time=event_time,
             buy_date=buy_date
         )
 
-        # Текстовое содержимое
+        # Текстовое содержимое (обновляем)
         text_content = f"""
         ЭЛЕКТРОННЫЙ БИЛЕТ
 
@@ -121,7 +128,7 @@ class EmailService:
         Дата: {event_date} в {event_time}
         Места: {', '.join(str(seat.number) for seat in purchased_seats)}
 
-        Хеш билета: {ticket_hash}
+        Токен билета: {ticket_token}
         Номер покупки: {buy_ticket_data['id']}
 
         Сохраните этот email. Для входа покажите QR-код или номер билета.
@@ -143,7 +150,7 @@ class EmailService:
             self,
             ticket_data: Dict[str, Any],
             purchased_seats: list,
-            ticket_hash: str,
+            ticket_token: str,  # Изменяем на ticket_token
             qr_code_base64: str,
             event_date: str,
             event_time: str,
@@ -489,7 +496,7 @@ class EmailService:
 
                             <div class="ticket-hash">
                                 <strong>Защитный хеш:</strong><br>
-                                {ticket_hash}
+                                {ticket_token}
                             </div>
                         </div>
                     </div>

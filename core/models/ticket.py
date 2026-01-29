@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, Integer, DateTime, ForeignKey, Boolean
+from sqlalchemy import String, Integer, DateTime, ForeignKey, Boolean, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .base import Base
 
@@ -34,6 +34,8 @@ class BuyTicket(Base):
     buy_date: Mapped[datetime] = mapped_column(DateTime)
     ip_address: Mapped[str] = mapped_column(String)
     ticket_id: Mapped[int] = mapped_column(Integer)
+
+    ticket_token: Mapped[str] = mapped_column(Text, nullable=True, unique=True, index=True)
 
     purchased_seats: Mapped[list["Seat"]] = relationship(
         "Seat",
