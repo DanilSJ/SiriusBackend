@@ -6,11 +6,13 @@ from core.models import User
 from . import schemas
 import bcrypt
 
+
 async def get_users(session: AsyncSession) -> list[User]:
     stmt = select(User).order_by(User.id)
     result = await session.execute(stmt)
     users = result.scalars().all()
     return list(users)
+
 
 async def create_user(session: AsyncSession, user_in: schemas.RegisterSchema) -> User:
     stmt = select(User).where(User.name == user_in.name)
@@ -19,22 +21,29 @@ async def create_user(session: AsyncSession, user_in: schemas.RegisterSchema) ->
     if result.scalars().first():
         raise HTTPException(status_code=409, detail="User already exists")
 
-    hashed = bcrypt.hashpw(user_in.password, bcrypt.gensalt())
-    user_in.password = hashed
+    # Хешируем пароль (остается bytes)
+    hashed = bcrypt.hashpw(user_in.password.encode('utf-8'), bcrypt.gensalt())
 
-    user = User(**user_in.model_dump())
+    # Создаем словарь с данными
+    user_data = user_in.model_dump()
+    user_data['password'] = hashed  # Теперь это bytes, что правильно для LargeBinary
+
+    user = User(**user_data)
     session.add(user)
     await session.commit()
     return user
 
 
-async def login_user(session: AsyncSession, name: str, password: bytes) -> User:
+async def login_user(session: AsyncSession, name: str, password: str) -> User:
     stmt = select(User).where(User.name == name)
     result: Result = await session.execute(stmt)
 
-    for el in result.scalars().all():
-        if bcrypt.checkpw(password, el.password):
-            return el
+    user = result.scalars().first()
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
 
-    raise HTTPException(status_code=409, detail="Incorrect password")
+    # Проверяем пароль (оба параметра должны быть bytes)
+    if bcrypt.checkpw(password.encode('utf-8'), user.password):
+        return user
 
+    raise HTTPException(status_code=401, detail="Incorrect password")

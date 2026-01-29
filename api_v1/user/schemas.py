@@ -10,7 +10,7 @@ class UserSchema(BaseModel):
 
 class RegisterSchema(BaseModel):
     name: str
-    password: bytes
+    password: str
 
     model_config = ConfigDict(from_attributes=True)
 
