@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import String, Integer, DateTime, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -8,9 +8,13 @@ from .base import Base
 class Ticket(Base):
     name: Mapped[str] = mapped_column(String)
 
-    start: Mapped[datetime] = mapped_column(DateTime)
-    end: Mapped[datetime] = mapped_column(DateTime)
-    date: Mapped[datetime] = mapped_column(DateTime)
+    start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    create_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
 
     seats: Mapped[int] = mapped_column(Integer)
     price: Mapped[int] = mapped_column(Integer)
@@ -25,15 +29,19 @@ class Ticket(Base):
 class BuyTicket(Base):
     name: Mapped[str] = mapped_column(String)
 
-    start: Mapped[datetime] = mapped_column(DateTime)
-    end: Mapped[datetime] = mapped_column(DateTime)
-    date: Mapped[datetime] = mapped_column(DateTime)
+    start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     price: Mapped[int] = mapped_column(Integer)
 
-    buy_date: Mapped[datetime] = mapped_column(DateTime)
+    buy_date: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
     ip_address: Mapped[str] = mapped_column(String)
     ticket_id: Mapped[int] = mapped_column(Integer)
+    ticket_token: Mapped[Optional[str]] = mapped_column(String, unique=True, nullable=True)
 
     purchased_seats: Mapped[list["Seat"]] = relationship(
         "Seat",
