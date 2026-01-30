@@ -11,16 +11,11 @@ import os
 from typing import Optional
 import asyncio
 import threading
-
-# Конфигурация Redis
-REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
-REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
-REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", None)
-REDIS_DB = int(os.getenv("REDIS_DB", 0))
+from core.config import settings
 
 # Конфигурация лимитов
 RATE_LIMIT_REQUESTS = 5  # Максимальное количество запросов
-RATE_LIMIT_WINDOW = 5  # Окно времени в секундах
+RATE_LIMIT_WINDOW = 2  # Окно времени в секундах
 
 
 class RateLimiter:
@@ -33,10 +28,10 @@ class RateLimiter:
         try:
             with self._lock:
                 self.redis = redis.Redis(
-                    host=REDIS_HOST,
-                    port=REDIS_PORT,
-                    password=REDIS_PASSWORD,
-                    db=REDIS_DB,
+                    host=settings.REDIS_HOST,
+                    port=settings.REDIS_PORT,
+                    password=settings.REDIS_PASSWORD,
+                    db=settings.REDIS_DB,
                     decode_responses=True,
                     socket_connect_timeout=5,
                     socket_timeout=5,
