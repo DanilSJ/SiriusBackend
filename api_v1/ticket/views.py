@@ -9,7 +9,9 @@ from core.models import db_helper, BuyTicket
 from core.config import settings
 from . import schemas
 from . import crud
-from ..services.ticket_hash_service import ticket_hash_service
+from api_v1.services.ticket_hash_service import ticket_hash_service
+from api_v1.auth.views import get_token, get_current_user
+
 
 router = APIRouter()
 
@@ -25,6 +27,7 @@ async def get_tickets(
              status_code=status.HTTP_201_CREATED)
 async def create_ticket(
         ticket_data: schemas.TicketCreateSchema,
+        token: str = Depends(get_token),
         session: AsyncSession = Depends(db_helper.scoped_session_dependency),
 ):
     """
@@ -34,6 +37,14 @@ async def create_ticket(
     - Каждое место получает уникальный номер от 1 до N
     - Все места изначально имеют статус "не куплено"
     """
+    user_id = await get_current_user(token)
+    if not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password",
+        )
+
+
     return await crud.create_ticket_with_seats(session, ticket_data)
 
 

@@ -42,8 +42,16 @@ async def login_user(session: AsyncSession, name: str, password: str) -> User:
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
 
-    # Проверяем пароль (оба параметра должны быть bytes)
-    if bcrypt.checkpw(password.encode('utf-8'), user.password):
+    # Проверяем тип password
+    if isinstance(password, bytes):
+        # Если password уже bytes, используем как есть
+        password_bytes = password
+    else:
+        # Иначе кодируем строку в bytes
+        password_bytes = password.encode('utf-8')
+
+    # Проверяем пароль
+    if bcrypt.checkpw(password_bytes, user.password):
         return user
 
     raise HTTPException(status_code=401, detail="Incorrect password")

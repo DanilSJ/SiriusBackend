@@ -28,8 +28,16 @@ async def get_users(
 @router.post("/", response_model=schemas.UserSchema)
 async def create_user(
     user_in: schemas.RegisterSchema,
+    token: str = Depends(get_token),
     session: AsyncSession = Depends(db_helper.scoped_session_dependency),
 ):
+    user_id = await get_current_user(token)
+    if not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password",
+        )
+
     return await crud.create_user(session=session, user_in=user_in)
 
 
