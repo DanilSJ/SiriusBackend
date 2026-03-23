@@ -28,7 +28,7 @@ async def get_users(
 @router.post("/", response_model=schemas.UserSchema)
 async def create_user(
     user_in: schemas.RegisterSchema,
-token: str = Depends(get_token),
+    token: str = Depends(get_token),
     session: AsyncSession = Depends(db_helper.scoped_session_dependency),
 ):
     user_id = await get_current_user(token)
