@@ -343,8 +343,17 @@ async def buy_tickets_direct(
         # Обновляем билет
         ticket.seats = ticket.seats - len(seats)
 
-        # ЗАГРУЖАЕМ данные с отношениями
-        await session.refresh(buy_ticket, attribute_names=['purchased_seats'])
+        # КОММИТ перед загрузкой отношений
+        await session.commit()
+
+        # ЯВНО ЗАГРУЖАЕМ данные с отношениями
+        stmt = (
+            select(BuyTicket)
+            .where(BuyTicket.id == buy_ticket.id)
+            .options(selectinload(BuyTicket.purchased_seats))
+        )
+        result = await session.execute(stmt)
+        buy_ticket = result.scalar_one()
 
         # ГЕНЕРИРУЕМ JWT ТОКЕН ДЛЯ БИЛЕТА
         ticket_data_for_token = {
@@ -356,16 +365,13 @@ async def buy_tickets_direct(
             "price": buy_ticket.price,
             "buy_date": buy_ticket.buy_date,
             "ip_address": buy_ticket.ip_address,
-            "ticket_id": buy_ticket.ticket_id,
-            "purchased_seats": buy_ticket.purchased_seats
+            "ticket_id": buy_ticket.ticket_id
         }
 
         ticket_token = ticket_hash_service.generate_ticket_token(ticket_data_for_token)
 
-        # СОХРАНЯЕМ ТОКЕН В БАЗУ
+        # ОБНОВЛЯЕМ ТОКЕН В БАЗЕ (новая транзакция)
         buy_ticket.ticket_token = ticket_token
-        await session.flush()
-
         await session.commit()
 
         # Отправляем email в фоновом режиме
@@ -382,13 +388,11 @@ async def buy_tickets_direct(
                     "buy_date": buy_ticket.buy_date,
                     "ip_address": buy_ticket.ip_address,
                     "ticket_id": buy_ticket.ticket_id,
-                    "ticket_token": ticket_token  # Добавляем токен
+                    "ticket_token": ticket_token
                 },
-                purchased_seats=buy_ticket.purchased_seats
+                purchased_seats=buy_ticket.purchased_seats  # Теперь будет содержать данные
             )
 
-        # Возвращаем объект с токеном
-        buy_ticket.ticket_token = ticket_token
         return buy_ticket
 
     except SQLAlchemyError as e:
@@ -397,7 +401,6 @@ async def buy_tickets_direct(
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail=f"Ошибка при покупке: {str(e)}")
-
 
 async def get_purchase_history(session: AsyncSession, ticket_id: int) -> List[BuyTicket]:
     """Получить историю покупок для билета"""
